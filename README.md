@@ -161,7 +161,7 @@ The specification recommends computing `voiceIsolationEffort` from the level of 
 ## Considered alternatives
 
 - **Application-side estimation.** A web page only receives the processed audio track. Opening a second, unprocessed track to compare against doubles capture and processing overhead and conflates voice isolation with echo cancellation and gain control.
-- **WebRTC `RTCPeerConnection.getStats()`.** `voiceIsolation` is a `MediaStreamTrack` constraint used by local recording, dictation, and Web Audio pipelines without `RTCPeerConnection`. Exposing the metric on `MediaStreamTrackAudioStats` covers both WebRTC and non-WebRTC capture.
+- **WebRTC `RTCPeerConnection.getStats()` / `RTCAudioSourceStats`.** They exist only for a microphone track attached to an `RTCRtpSender`. The metric is needed for local use of the microphone as well, such as recording or speech recognition.
 - **Events instead of polling.** Audio levels change continuously; event dispatch would either flood the main thread or require arbitrary thresholds and throttling. Polling on `track.stats` matches existing `MediaStreamTrackAudioStats` members and works naturally with `requestAnimationFrame` or periodic timers.
 - **A boolean "noise detected" flag.** Too coarse for level indicators or confidence weighting, while still requiring cross-browser threshold calibration.
 
@@ -169,7 +169,7 @@ The specification recommends computing `voiceIsolationEffort` from the level of 
 
 Full answers are in [security-privacy-questionnaire.md](security-privacy-questionnaire.md). In summary:
 
-- **Gated on microphone capture.** `MediaStreamTrackAudioStats` is only exposed on `getUserMedia()` audio tracks after microphone permission has been granted.
+- **Gated on microphone capture.** `MediaStreamTrackAudioStats` is only exposed on `getUserMedia()` audio tracks after microphone permission has been granted, and its values are only updated while the track is live.
 - **No new ambient information.** Although `voiceIsolationEffort` reflects ambient non-voice sound levels, an origin with microphone access can already inspect unprocessed audio directly by requesting a track with `voiceIsolation: false`.
 - **Minimal fingerprinting surface.** The values can hint at which voice isolation implementation is active: `null` while `voiceIsolation` is `true` points to processing the browser can't measure (for example, in the operating system), and calibration differences may tell implementations apart. Support for `voiceIsolation` itself is already exposed via `getCapabilities()`.
 
