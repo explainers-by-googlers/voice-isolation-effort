@@ -176,7 +176,7 @@ Full answers are in [security-privacy-questionnaire.md](security-privacy-questio
 ## Stakeholder feedback / opposition
 
 - WebRTC Working Group: presented at the September 2026 interim meeting and at TPAC 2026 ([slides](https://docs.google.com/presentation/d/1soMz14uNwsjKLKkkzPqmYcbiQAqtdTpYvmQ5uCvz0qU/)). Proposed in [w3c/mediacapture-extensions#188](https://github.com/w3c/mediacapture-extensions/issues/188); the specification change ([w3c/mediacapture-extensions#189](https://github.com/w3c/mediacapture-extensions/pull/189)) was merged on 2026-12-03.
-- Chromium: Positive; implementation in progress.
+- Chromium: Positive; implementation in progress ([ChromeStatus](https://chromestatus.com/feature/5981446469189632)).
 - Gecko: No official position requested yet. Mozilla participants in the WebRTC Working Group reviewed and approved the specification change.
 - WebKit: No official position requested yet. An Apple participant in the WebRTC Working Group reviewed and approved the specification change.
 - Web developers: No signals yet.
