@@ -1,185 +1,191 @@
-# Explainer for the TODO API
+# Explainer for Voice Isolation Effort
 
-**Instructions for the explainer author: Search for "todo" in this repository and update all the
-instances as appropriate. For the instances in `index.bs`, update the repository name, but you can
-leave the rest until you start the specification. Then delete the TODOs and this block of text.**
-
-This proposal is an early design sketch by [TODO: team] to describe the problem below and solicit
-feedback on the proposed solution. It has not been approved to ship in Chrome.
-
-TODO: Fill in the whole explainer template below using https://tag.w3.org/explainers/ as a
-reference. Look for [brackets].
+This proposal is an early design sketch by the Chrome WebRTC team to describe the problem below and solicit feedback on the proposed solution. It has not been approved to ship in Chrome.
 
 ## Proponents
 
-- [Proponent team 1]
-- [Proponent team 2]
-- [etc.]
+- Chrome WebRTC team
+
+## Authors
+
+- Olga Sharonova (Google)
 
 ## Participate
-- https://github.com/explainers-by-googlers/[your-repository-name]/issues
-- [Discussion forum]
 
-## Table of Contents [if the explainer is longer than one printed page]
-
-<!-- Update this table of contents by running `npx doctoc README.md` -->
-<!-- START doctoc generated TOC please keep comment here to allow auto update -->
-<!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
-
-- [Introduction](#introduction)
-- [Goals](#goals)
-- [Non-goals](#non-goals)
-- [User research](#user-research)
-- [Use cases](#use-cases)
-  - [Use case 1](#use-case-1)
-  - [Use case 2](#use-case-2)
-- [[Potential Solution]](#potential-solution)
-  - [How this solution would solve the use cases](#how-this-solution-would-solve-the-use-cases)
-    - [Use case 1](#use-case-1-1)
-    - [Use case 2](#use-case-2-1)
-- [Detailed design discussion](#detailed-design-discussion)
-  - [[Tricky design choice #1]](#tricky-design-choice-1)
-  - [[Tricky design choice 2]](#tricky-design-choice-2)
-- [Considered alternatives](#considered-alternatives)
-  - [[Alternative 1]](#alternative-1)
-  - [[Alternative 2]](#alternative-2)
-- [Security and Privacy Considerations](#security-and-privacy-considerations)
-- [Stakeholder Feedback / Opposition](#stakeholder-feedback--opposition)
-- [References & acknowledgements](#references--acknowledgements)
-
-<!-- END doctoc generated TOC please keep comment here to allow auto update -->
+- Specification: [`voiceIsolationEffort` in Media Capture and Streams Extensions](https://w3c.github.io/mediacapture-extensions/#dom-mediastreamtrackaudiostats-voiceisolationeffort)
+- Specification issues: https://github.com/w3c/mediacapture-extensions/issues
+- Explainer issues: https://github.com/explainers-by-googlers/voice-isolation-effort/issues
 
 ## Introduction
 
-[The "executive summary" or "abstract".
-Explain in a few sentences what the goals of the project are,
-and a brief overview of how the solution works.
-This should be no more than 1-2 paragraphs.]
+With the `voiceIsolation` constraint in [Media Capture and Streams Extensions](https://w3c.github.io/mediacapture-extensions/), a web application can request that the browser remove non-voice components from microphone audio and, where possible, enhance the dominant voice. However, the application has no visibility into how much signal the browser is removing: it cannot show users that background noise is being suppressed, warn them when their environment is too noisy, or account for heavy suppression when transcribing or diagnosing audio.
+
+This proposal adds voice isolation effort statistics to [`MediaStreamTrackAudioStats`](https://w3c.github.io/mediacapture-extensions/#the-mediastreamtrackaudiostats-interface): `voiceIsolationEffort`, a value in `[0.0, 1.0]` representing how much non-voice signal the browser is currently removing, along with its average, minimum, and maximum since the last reset.
 
 ## Goals
 
-[What is the **end-user need** which this project aims to address? Make this section short, and
-elaborate in the Use cases section.]
+- Enable real-time visual feedback showing users how much background sound is being suppressed.
+- Enable applications to detect sustained or extreme background noise and notify the user or adapt downstream processing.
 
 ## Non-goals
 
-[If there are "adjacent" goals which may appear to be in scope but aren't,
-enumerate them here. This section may be fleshed out as your design progresses and you encounter necessary technical and other trade-offs.]
-
-## User research
-
-[If any user research has been conducted to inform your design choices,
-discuss the process and findings. User research should be more common than it is.]
+- Identifying speakers or classifying the type of sound being removed.
+- Scoring output speech quality.
+- Exposing raw audio, spectra, or the removed signal.
+- Controlling voice isolation (covered by the `voiceIsolation` constraint).
+- Standardizing a voice isolation algorithm.
 
 ## Use cases
 
-[Describe in detail what problems end-users are facing, which this project is trying to solve. A
-common mistake in this section is to take a web developer's or server operator's perspective, which
-makes reviewers worry that the proposal will violate [RFC 8890, The Internet is for End
-Users](https://www.rfc-editor.org/rfc/rfc8890).]
+### Visual feedback during calls
 
-### Use case 1
+A caller in a noisy environment, such as a café or open office, cannot hear their own processed audio and cannot tell whether typing, chatter, or traffic noise is reaching other participants. A live indicator next to the microphone icon reassures the caller that background sounds are being filtered out.
 
-### Use case 2
+### Prompts in noisy environments
 
-<!-- In your initial explainer, you shouldn't be attached or appear attached to any of the potential
-solutions you describe below this. -->
+Heavy suppression can degrade speech quality when non-voice components are removed aggressively. When suppression stays high over an extended period, a calling, recording, or dictation app can prompt the user to move to a quieter space.
 
-## [Potential Solution]
+### Speech recognition and captioning confidence
 
-[For each related element of the proposed solution - be it an additional JS method, a new object, a new element, a new concept etc., create a section which briefly describes it.]
+Audio segments captured under heavy suppression are more prone to transcription errors because aggressive filtering can distort speech. Passing the suppression level alongside audio segments lets live captioning, dictation, and voice-command pipelines weight confidence scores or flag uncertain text.
+
+### Call diagnostics and troubleshooting
+
+When users report poor call audio, aggregate suppression statistics over the call help distinguish an extremely noisy environment from a faulty microphone or network issue, guiding support and automated diagnostics toward the right recommendation.
+
+## Proposed solution
+
+`MediaStreamTrackAudioStats` (exposed as `track.stats` on `getUserMedia()` audio tracks) is extended with four nullable attributes and a reset method:
+
+- `voiceIsolationEffort`: how much non-voice signal is currently being removed, computed over a short window of recent audio (up to about 100 ms) and updated frequently enough to drive real-time UI.
+- `averageVoiceIsolationEffort`, `minimumVoiceIsolationEffort`, `maximumVoiceIsolationEffort`: the average, minimum, and maximum non-null `voiceIsolationEffort` values while audio was flowing since the last reset. Short events such as a cough or a dog bark are captured by the maximum.
+- `resetVoiceIsolationEffort()`: starts a new interval for the average, minimum, and maximum, beginning at the current value. Like `resetLatency()`, the reset affects all readers of `track.stats` on that track.
+
+All four attributes are `null` when `voiceIsolation` is not `true` on the track or when the browser cannot measure what it removes (for example, when voice isolation runs in the operating system).
+
+When audio is flowing, the browser computes `voiceIsolationEffort` on a decibel scale from `0.0` (no or negligible non-voice signal removed) to `1.0` (extreme, overpowering non-voice sounds), corresponding approximately to these levels:
+
+| Effort | Level | Description |
+|---|---|---|
+| 0.0 | No suppression | No non-voice signal, or only a negligible amount, is being removed. |
+| Above 0.0, up to 0.3 | Light suppression | Suppression of quiet, low-level non-voice sounds. |
+| Above 0.3, up to 0.6 | Moderate suppression | Suppression of moderately loud non-voice sounds. |
+| Above 0.6, up to 0.9 | Heavy suppression | Suppression of very loud non-voice sounds. |
+| Above 0.9, up to 1.0 | Maximum suppression | Suppression of extreme, overpowering non-voice sounds. 1.0 is the top of the scale. |
+
+Like the existing audio statistics, values remain constant within a single JavaScript task.
 
 ```js
-// Provide example code - not IDL - demonstrating the design of the feature.
-
-// If this API can be used on its own to address a user need,
-// link it back to one of the scenarios in the goals section.
-
-// If you need to show how to get the feature set up
-// (initialized, or using permissions, etc.), include that too.
+const stream = await navigator.mediaDevices.getUserMedia({
+  audio: {voiceIsolation: true}
+});
+const [track] = stream.getAudioTracks();
+track.stats.voiceIsolationEffort;  // null, or 0.0 (nothing removed) to 1.0
 ```
 
-[Where necessary, provide links to longer explanations of the relevant pre-existing concepts and API.
-If there is no suitable external documentation, you might like to provide supplementary information as an appendix in this document, and provide an internal link where appropriate.]
-
-[If this is already specced, link to the relevant section of the spec.]
-
-[If spec work is in progress, link to the PR or draft of the spec.]
-
-[If you have more potential solutions in mind, add ## Potential Solution 2, 3, etc. sections.]
+The normative definition is in [Media Capture and Streams Extensions](https://w3c.github.io/mediacapture-extensions/#dom-mediastreamtrackaudiostats-voiceisolationeffort).
 
 ### How this solution would solve the use cases
 
-[If there are a suite of interacting APIs, show how they work together to solve the use cases described.]
-
-#### Use case 1
-
-[Description of the end-user scenario]
+#### Visual feedback during calls
 
 ```js
-// Sample code demonstrating how to use these APIs to address that scenario.
+const meter = document.querySelector("meter");
+
+function updateMeter() {
+  const effort = track.stats.voiceIsolationEffort;
+  meter.hidden = effort === null;
+  if (effort !== null) {
+    meter.value = effort;
+  }
+  requestAnimationFrame(updateMeter);
+}
+requestAnimationFrame(updateMeter);
 ```
 
-#### Use case 2
+#### Prompts in noisy environments
 
-[etc.]
+```js
+setInterval(() => {
+  const average = track.stats.averageVoiceIsolationEffort;
+  if (average !== null && average > 0.6) {  // Heavy suppression or above.
+    showNoisyEnvironmentPrompt();
+  }
+  track.stats.resetVoiceIsolationEffort();
+}, 60_000);
+```
+
+#### Speech recognition and captioning confidence
+
+For each audio segment sent to transcription, the application reads `averageVoiceIsolationEffort` and `maximumVoiceIsolationEffort`, attaches them as metadata for confidence weighting, and calls `resetVoiceIsolationEffort()` for the next segment.
+
+```js
+const recorder = new MediaRecorder(stream);
+recorder.ondataavailable = ({data}) => {
+  const {averageVoiceIsolationEffort, maximumVoiceIsolationEffort} = track.stats;
+  track.stats.resetVoiceIsolationEffort();  // The next segment starts now.
+  sendForTranscription(data, {  // App-defined.
+    averageVoiceIsolationEffort,
+    maximumVoiceIsolationEffort,
+  });
+};
+track.stats.resetVoiceIsolationEffort();  // The first segment starts with the recording.
+recorder.start(5_000);  // One segment every 5 seconds.
+```
+
+#### Call diagnostics and troubleshooting
+
+```js
+track.stats.resetVoiceIsolationEffort();  // At call start.
+
+// At call end:
+const {averageVoiceIsolationEffort, maximumVoiceIsolationEffort} = track.stats;
+logCallTelemetry({averageVoiceIsolationEffort, maximumVoiceIsolationEffort});
+```
 
 ## Detailed design discussion
 
-### [Tricky design choice #1]
+### Removed signal level rather than attenuation
 
-[Talk through the tradeoffs in coming to the specific design point you want to make.]
+`voiceIsolationEffort` reflects the level of the non-voice signal removed by voice isolation, rather than the attenuation ratio. Completely removing a faint fan hum is a large attenuation (and nearly 100% of the noise energy removed) yet only a small removed signal, so it reports light suppression. Partially suppressing a loud dog bark is a modest attenuation ratio yet a large removed signal, so it reports heavy suppression. Measuring the removed signal aligns the metric with the use cases above.
 
-```js
-// Illustrated with example code.
-```
+### Calibration and decibel scale
 
-[This may be an open question,
-in which case you should link to any active discussion threads.]
+The specification recommends computing `voiceIsolationEffort` from the level of the removed non-voice signal, in decibels above a negligible floor, scaled so that extreme, overpowering sounds reach `1.0`. Because that level depends on microphone sensitivity, input gain, and upstream processing such as automatic gain control, the specification fixes no constants: each implementation calibrates what counts as negligible (`0.0`) and extreme (`1.0`), and the bands in the table above are approximate guidance for applications. A decibel scale makes equal steps correspond to roughly equal changes in perceived loudness.
 
-### [Tricky design choice 2]
+### `null`, `0.0`, and muted tracks
 
-[etc.]
+- **`null` vs. `0.0`:** `null` distinguishes "no measurement available" (because `voiceIsolation` is off or runs in the operating system without readback) from `0.0`, which means voice isolation is active and removing little or no signal. Callers must check `effort !== null` explicitly, since JavaScript coerces `null` to `0` in numeric comparisons and arithmetic.
+- **No audio flowing (muted or disabled):** `voiceIsolationEffort` drops to `0.0`, so live indicators show that nothing is being removed. `averageVoiceIsolationEffort`, `minimumVoiceIsolationEffort`, and `maximumVoiceIsolationEffort` are not updated while no audio flows, matching `averageLatency`, `minimumLatency`, and `maximumLatency`. They cover the interval since track creation or the last `resetVoiceIsolationEffort()`. Zeroing or resetting them on mute would make that interval ambiguous, so the application decides if and when to start a new one.
 
 ## Considered alternatives
 
-[This should include as many alternatives as you can,
-from high level architectural decisions down to alternative naming choices.]
+- **Application-side estimation.** A web page only receives the processed audio track. Opening a second, unprocessed track to compare against doubles capture and processing overhead and conflates voice isolation with echo cancellation and gain control.
+- **WebRTC `RTCPeerConnection.getStats()`.** `voiceIsolation` is a `MediaStreamTrack` constraint used by local recording, dictation, and Web Audio pipelines without `RTCPeerConnection`. Exposing the metric on `MediaStreamTrackAudioStats` covers both WebRTC and non-WebRTC capture.
+- **Events instead of polling.** Audio levels change continuously; event dispatch would either flood the main thread or require arbitrary thresholds and throttling. Polling on `track.stats` matches existing `MediaStreamTrackAudioStats` members and works naturally with `requestAnimationFrame` or periodic timers.
+- **A boolean "noise detected" flag.** Too coarse for level indicators or confidence weighting, while still requiring cross-browser threshold calibration.
 
-### [Alternative 1]
+## Security and privacy considerations
 
-[Describe an alternative which was considered,
-and why you decided against it.]
+Full answers are in [security-privacy-questionnaire.md](security-privacy-questionnaire.md). In summary:
 
-### [Alternative 2]
+- **Gated on microphone capture.** `MediaStreamTrackAudioStats` is only exposed on `getUserMedia()` audio tracks after microphone permission has been granted.
+- **No new ambient information.** Although `voiceIsolationEffort` reflects ambient non-voice sound levels, an origin with microphone access can already inspect unprocessed audio directly by requesting a track with `voiceIsolation: false`.
+- **Minimal fingerprinting surface.** The values can hint at which voice isolation implementation is active: `null` while `voiceIsolation` is `true` points to processing the browser can't measure (for example, in the operating system), and calibration differences may tell implementations apart. Support for `voiceIsolation` itself is already exposed via `getCapabilities()`.
 
-[etc.]
+## Stakeholder feedback / opposition
 
-## Security and Privacy Considerations
+- WebRTC Working Group: presented at the September 2026 interim meeting and at TPAC 2026 ([slides](https://docs.google.com/presentation/d/1soMz14uNwsjKLKkkzPqmYcbiQAqtdTpYvmQ5uCvz0qU/)). Proposed in [w3c/mediacapture-extensions#188](https://github.com/w3c/mediacapture-extensions/issues/188); the specification change ([w3c/mediacapture-extensions#189](https://github.com/w3c/mediacapture-extensions/pull/189)) was merged on 2026-12-03.
+- Chromium: Positive; implementation in progress.
+- Gecko: No official position requested yet. Mozilla participants in the WebRTC Working Group reviewed and approved the specification change.
+- WebKit: No official position requested yet. An Apple participant in the WebRTC Working Group reviewed and approved the specification change.
+- Web developers: No signals yet.
 
-[Describe any interesting answers you give to the [Security and Privacy Self-Review
-Questionnaire](https://www.w3.org/TR/security-privacy-questionnaire/) and any interesting ways that
-your feature interacts with [Chromium's Web Platform Security
-Guidelines](https://chromium.googlesource.com/chromium/src/+/master/docs/security/web-platform-security-guidelines.md).]
-
-## Stakeholder Feedback / Opposition
-
-[Implementors and other stakeholders may already have publicly stated positions on this work. If you can, list them here with links to evidence as appropriate.]
-
-- [Implementor A] : Positive
-- [Stakeholder B] : No signals
-- [Implementor C] : Negative
-
-[If appropriate, explain the reasons given by other implementors for their concerns.]
-
-## References & acknowledgements
-
-[Your design will change and be informed by many people; acknowledge them in an ongoing way! It helps build community and, as we only get by through the contributions of many, is only fair.]
-
-[Unless you have a specific reason not to, these should be in alphabetical order.]
+## References and acknowledgements
 
 Many thanks for valuable feedback and advice from:
 
-- [Person 1]
-- [Person 2]
-- [etc.]
+- Paul Adenot ([@padenot](https://github.com/padenot))
+- Jan-Ivar Bruaroey ([@jan-ivar](https://github.com/jan-ivar))
+- Youenn Fablet ([@youennf](https://github.com/youennf))
+- Guido Urdaneta ([@guidou](https://github.com/guidou))
